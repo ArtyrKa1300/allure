@@ -1,6 +1,7 @@
 """Exercise the local HTTPS deployment; only writes uniquely named smoke projects."""
 
 import base64
+from html.parser import HTMLParser
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,20 @@ import uuid
 
 
 ROOT = Path(__file__).resolve().parent
+
+
+class UIAssets(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.base = None
+        self.scripts = []
+
+    def handle_starttag(self, tag, attributes):
+        attributes = dict(attributes)
+        if tag == "base":
+            self.base = attributes.get("href")
+        if tag == "script" and attributes.get("src"):
+            self.scripts.append(attributes["src"])
 
 
 class AllureSmokeTest(unittest.TestCase):
@@ -88,9 +103,23 @@ class AllureSmokeTest(unittest.TestCase):
         print("Allure version:", version)
         html, _ = self.request(ui_path)
         self.assertIn(b"<html", html.lower())
+        assets = UIAssets()
+        assets.feed(html.decode())
+        self.assertIsNotNone(assets.base)
+        self.assertTrue(assets.scripts)
+        base_url = urllib.parse.urljoin(self.origin + ui_path, assets.base)
+        for source in assets.scripts:
+            url = urllib.parse.urljoin(base_url, source)
+            self.assertTrue(url.startswith(self.origin + "/"), url)
+            script, headers = self.request(url.removeprefix(self.origin))
+            self.assertIn("javascript", headers["Content-Type"], url)
+            self.assertNotIn(b"<html", script[:100].lower(), url)
         config = json.loads(self.request(ui_path + "config")[0])["data"]
         self.assertIn(self.origin, json.dumps(config))
         self.assertNotIn("http://", json.dumps(config))
+        static_config = json.loads(self.request(ui_path + "config.json")[0])
+        self.assertTrue(static_config["version"])
+        self.assertEqual(static_config["full_allure_docker_api_url"], self.origin + api_path.rstrip("/"))
         print("UI serves HTML and uses the HTTPS public origin")
 
         prefix = "smoke-" + uuid.uuid4().hex[:12]
