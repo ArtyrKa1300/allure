@@ -58,6 +58,9 @@ http {
             default_type application/json;
             add_header Cache-Control no-store;
         }
+        location = /allure-docker-service-ui {
+            return 308 /allure-docker-service-ui/$is_args$args;
+        }
         location /allure-docker-service-ui/ {
             try_files $uri $uri/ /allure-docker-service-ui/index.html;
         }
