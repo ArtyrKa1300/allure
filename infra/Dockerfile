@@ -11,6 +11,7 @@ RUN apt-get update \
     && mkdir -p /data \
     && chown 1500:1500 /data
 COPY --from=ui /app/ui/ /opt/allure-docker-service-ui/
+RUN sed -i 's|<base href="/"/>|<base href="/allure-docker-service-ui/"/>|' /opt/allure-docker-service-ui/index.html
 COPY app/sandbox/ /opt/allure-sandbox/
 ENV HOME=/tmp \
     TMPDIR=/data/upload.tmp \

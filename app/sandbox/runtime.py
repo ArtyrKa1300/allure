@@ -51,10 +51,14 @@ def main():
     }
     (runtime / "env-config.js").write_text("window._env_ = " + json.dumps(ui_config) + ";\n")
     version = Path("/opt/allure-docker-service-ui/ui_version").read_text().strip()
-    (runtime / "ui-config.json").write_text(json.dumps({"data": {
+    config = {
         "version": version, "prefix": "/allure-docker-service-ui",
         "full_allure_docker_api_url": ui_config["ALLURE_DOCKER_API_URL"],
-    }, "meta_data": {"message": "Config successfully obtained"}}))
+    }
+    (runtime / "config.json").write_text(json.dumps(config))
+    (runtime / "ui-config.json").write_text(json.dumps({
+        "data": config, "meta_data": {"message": "Config successfully obtained"},
+    }))
     template = Path(__file__).with_name("nginx.conf.template").read_text()
     nginx_config = runtime / "nginx.conf"
     nginx_config.write_text(template.replace("@PORT@", str(settings["port"])))
