@@ -2,6 +2,7 @@
 
 import base64
 import json
+import os
 from pathlib import Path
 import ssl
 import time
@@ -18,16 +19,18 @@ ROOT = Path(__file__).resolve().parent
 class AllureSmokeTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        settings_file = Path(os.environ.get("SMOKE_SETTINGS_FILE", ROOT.parent / ".env"))
         settings = dict(
             line.split("=", 1)
-            for line in (ROOT.parent / ".env").read_text().splitlines()
-            if line and not line.startswith("#")
+            for line in settings_file.read_text().splitlines()
+            if "=" in line and not line.startswith("#")
         )
-        cls.origin = settings["ALLURE_ORIGIN"]
+        cls.origin = os.environ.get("SMOKE_ORIGIN", settings["ALLURE_ORIGIN"])
         cls.auth = "Basic " + base64.b64encode(
             (settings["ALLURE_BASIC_AUTH_USER"] + ":" + settings["ALLURE_BASIC_AUTH_PASSWORD"]).encode()
         ).decode()
-        cls.context = ssl.create_default_context(cafile=str(ROOT / "data/tls/cert.pem"))
+        local = urllib.parse.urlsplit(cls.origin).hostname in ("localhost", "127.0.0.1")
+        cls.context = ssl.create_default_context(cafile=str(ROOT / "data/tls/cert.pem") if local else None)
 
     def request(self, path, body=None, content_type=None, auth=True):
         headers = {"Authorization": self.auth} if auth else {}
