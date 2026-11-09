@@ -1,0 +1,54 @@
+# Required by docs/contracts/deploy-contract.md §1.1 — minimum to keep secrets, VCS metadata
+# and dev-only artefacts out of the Docker build context.
+
+# Secrets / env
+.env
+.env.*
+runtime-secrets.txt
+
+# VCS / GitHub
+.git
+.gitignore
+.gitattributes
+.github
+# Git worktrees (make wt-new) — root-anchored, лежат в корне build-context'а
+.worktrees
+
+# Language caches / build artefacts
+# NB: используем **/<name> чтобы паттерн matched и в корне, и в app/.
+# Без **/ Docker дockerignore матчит только корень build-context'а
+# (это отличается от .gitignore — будь внимателен при добавлении).
+**/node_modules
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/.venv
+**/.uv-cache
+**/dist
+**/build
+**/.next
+**/.cache
+
+# Local databases / state
+**/*.sqlite
+**/*.sqlite3
+**/*.db
+
+# Local dev-parity data mount (./data:/data) — не в build-context
+/data/
+
+# Tooling / IDE / OS
+.claude
+.cursor
+.vscode
+.idea
+**/.DS_Store
+**/Thumbs.db
+
+# Logs
+**/*.log
+
+# Tests / docs (not needed in runtime image)
+tests
+docs
+*.md

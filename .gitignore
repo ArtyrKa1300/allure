@@ -1,0 +1,39 @@
+# Секреты
+.env
+.env.*
+!.env.example
+
+# Node
+node_modules/
+.next/
+dist/
+build/
+
+# Python
+__pycache__/
+.venv/
+venv/
+*.pyc
+*.pyo
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# SQLite (data layer пилотов)
+*.sqlite
+*.sqlite-journal
+*.db
+
+# Локальные данные приложения (БД, загрузки, экспорты) — создаются в runtime
+app/data/
+/data/
+
+# Git worktrees (make wt-new кладёт их сюда)
+.worktrees/
+
+# IDE
+.DS_Store
+.vscode/
+.idea/

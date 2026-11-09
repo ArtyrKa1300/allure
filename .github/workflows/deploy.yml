@@ -1,0 +1,196 @@
+# vibecoder deploy workflow.
+# Контракт с Sandbox-сервером — НЕ редактировать без согласования с ответственным за платформу.
+# Запреты — см. docs/contracts/deploy-contract.md §2.1 (lint-self ниже их проверяет).
+
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    # Manual retry (e.g., если Deploy API был временно недоступен и webhook не дошёл).
+    # Образ уже в ghcr.io по этому SHA — ребилда не будет, но webhook отправится заново.
+
+# Конкурентность деплоев одного репо: новый push отменяет ещё не завершённый run
+# предыдущего (один репо → один slug → одна цель деплоя). Гарантирует
+# «выигрывает последний push»: более старый/медленный build отменяется ДО отправки
+# webhook'а, поэтому не промоутит устаревший образ последним. Это клиентская
+# половина пары с server-side per-slug lock'ом Deploy API (lock даёт
+# консистентность при любом источнике; concurrency — упорядочивание по коммиту +
+# экономию GH-минут). cancel-in-progress безопасен: webhook — последний шаг job'а,
+# отмена до него ничего не деплоит.
+#
+# cancel-in-progress гейтится ДВУМЯ условиями:
+# 1. ТОЛЬКО для push (github.event_name == 'push'): ручной workflow_dispatch (retry)
+#    делит ту же группу, и при безусловном cancel ретрай более старого ref'а вытеснил
+#    бы свежий push на main до его webhook'а и задеплоил бы выбранный вручную ref
+#    (Codex P2). С гейтом push отменяет старые run'ы (latest-wins), а dispatch при
+#    занятой группе просто ждёт, не превентит push.
+# 2. ТОЛЬКО для GH-hosted runner'ов (RUNNER_LABELS без 'self-hosted'). На self-hosted
+#    cancel опасен: при отмене run'а GitHub может НЕ выполнить шаг «Workspace cleanup
+#    (self-hosted)» (if: always() не гарантирован при cancellation) → утечка
+#    checkout'а/секретов между job'ами персистентного runner'а (Codex P2). А cancel
+#    там и не нужен: единственный self-hosted runner и так СЕРИАЛИЗУЕТ job'ы (это и
+#    есть исходная посылка §0.3 — проблема только у GH-hosted, которые не
+#    сериализуют). Условие через vars.RUNNER_LABELS, т.к. runner.labels на уровне
+#    concurrency (до назначения runner'а) недоступны; источник тот же, что у runs-on.
+concurrency:
+  group: deploy-${{ github.repository }}
+  cancel-in-progress: ${{ github.event_name == 'push' && !contains(vars.RUNNER_LABELS || 'self-hosted', 'self-hosted') }}
+
+jobs:
+  lint-workflow-self:
+    runs-on: ${{ fromJSON(vars.RUNNER_LABELS || '["self-hosted","Linux","X64"]') }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10   # v6.0.3 (SHA-pinned; auto-updated by dependabot)
+      - name: Lint workflow file
+        run: bash infra/_lint-workflow-self.sh .github/workflows/deploy.yml
+
+  deploy:
+    needs: lint-workflow-self
+    runs-on: ${{ fromJSON(vars.RUNNER_LABELS || '["self-hosted","Linux","X64"]') }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write   # для push в ghcr.io
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10   # v6.0.3 (SHA-pinned)
+
+      - name: Hadolint Dockerfile
+        uses: hadolint/hadolint-action@2332a7b74a6de0dda2e2221d575162eba76ba5e5   # v3.3.0 (SHA-pinned)
+        with:
+          dockerfile: infra/Dockerfile
+          # Конфиг hadolint можно класть в .hadolint.yaml в корне репо (опционально)
+
+      # github.repository сохраняет регистр owner (TemaGambik/pilot), а GHCR/Docker
+      # ref требует lowercase — иначе падает и build-tag, и pull образа сервером.
+      - name: Compute lowercase image name
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5   # v4.1.0 (SHA-pinned)
+
+      - name: Login to GHCR
+        uses: docker/login-action@650006c6eb7dba73a995cc03b0b2d7f5ca915bee   # v4.2.0 (SHA-pinned)
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check existing commit image
+        id: existing-image
+        env:
+          IMAGE_REF: ${{ steps.image.outputs.name }}:${{ github.sha }}
+        run: bash infra/_prepare-deploy-image.sh
+
+      - name: Build and push image
+        if: ${{ steps.existing-image.outputs.exists != 'true' }}
+        uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf   # v7.2.0 (SHA-pinned)
+        with:
+          context: .
+          file: infra/Dockerfile
+          push: true
+          cache-from: type=registry,ref=${{ steps.image.outputs.name }}:buildcache
+          cache-to: type=registry,ref=${{ steps.image.outputs.name }}:buildcache,mode=max
+          build-args: |
+            SANDBOX_SLUG=${{ github.event.repository.name }}
+          tags: |
+            ${{ steps.image.outputs.name }}:${{ github.sha }}
+            ${{ steps.image.outputs.name }}:latest
+
+      - name: Collect runtime secrets
+        id: collect-secrets
+        env:
+          ALL_SECRETS: ${{ toJSON(secrets) }}
+        run: |
+          set -euo pipefail
+          if [ ! -f runtime-secrets.txt ]; then
+            echo "no runtime-secrets.txt found → app_env will be empty"
+            echo "app_env={}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Validate manifest first (will exit 1 on invalid entries)
+          bash infra/_parse-manifest.sh runtime-secrets.txt >/dev/null
+
+          # Build app_env JSON: only keys present in BOTH manifest AND secrets
+          app_env_json=$(
+            bash infra/_parse-manifest.sh runtime-secrets.txt \
+              | jq -cRn --argjson all "$ALL_SECRETS" '
+                  [inputs] as $names
+                  | reduce $names[] as $n ({}; if $all[$n] then .[$n] = $all[$n] else . end)
+                '
+          )
+          # GH Actions automatically masks secret values in logs.
+          echo "app_env=$app_env_json" >> "$GITHUB_OUTPUT"
+
+      - name: Send deploy webhook
+        id: send-webhook
+        env:
+          SANDBOX_DEPLOY_TOKEN: ${{ secrets.SANDBOX_DEPLOY_TOKEN }}
+          IMAGE_REF: ${{ steps.image.outputs.name }}:${{ github.sha }}
+          SLUG: ${{ github.event.repository.name }}
+          DEPLOY_API_URL: "${{ vars.DEPLOY_API_URL || 'https://api.flowwow.co' }}"   # дефолт для всех пилотов; repo Variable переопределяет при смене Deploy API
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          # app_env с runtime-секретами — через env, не CLI-аргументом (defense-in-depth):
+          # убирает экспозицию через `ps`/`/proc/cmdline` и впечатывание в run-скрипт на
+          # диске. НЕ закрывает cross-pilot leak на общем runner-uid — см. risk-note в
+          # docs/superpowers/research/aspect-6/runner-secret-isolation.md.
+          APP_ENV: ${{ steps.collect-secrets.outputs.app_env }}
+        run: ./infra/_send-deploy-webhook.sh
+
+      - name: Poll deploy status
+        env:
+          DEPLOY_API_URL: "${{ vars.DEPLOY_API_URL || 'https://api.flowwow.co' }}"
+          SANDBOX_DEPLOY_TOKEN: ${{ secrets.SANDBOX_DEPLOY_TOKEN }}
+          DEPLOY_ID: ${{ steps.send-webhook.outputs.deploy_id }}
+        run: ./infra/_poll-deploy-status.sh
+
+      # Self-hosted runner workspace cleanup (defense-in-depth).
+      # Persistent runner reuses _work между jobs; remove artifacts before next job.
+      # Не на GH-hosted runner — там VM ephemeral. На self-hosted без этого
+      # — secret/checkout leak between jobs of same workflow run.
+      - name: Workspace cleanup (self-hosted)
+        if: always() && contains(runner.labels, 'self-hosted')
+        run: |
+          rm -rf "$GITHUB_WORKSPACE"/* "$GITHUB_WORKSPACE"/.[!.]* "$GITHUB_WORKSPACE"/..?* 2>/dev/null || true
+
+      - name: Diagnostics
+        # cancelled() обязателен: превышение timeout-minutes ОТМЕНЯЕТ job, а не роняет его,
+        # и шаг с одним лишь failure() пропускается — проверено на отменённом деплое
+        # 10.09.2026 (в логе Worker: "Evaluating: failure() / Result: false / Skipping step").
+        # Именно в этом сценарии подсказка нужнее всего. Шаги с always()/cancelled() при
+        # отмене выполняются — там же видно, как отработали Post-шаги.
+        if: failure() || cancelled()
+        run: |
+          echo "=== Что значит этот fail ==="
+          echo ""
+          echo "Если poll-deploy-status вывел 'Deploy state: failed_pull':"
+          echo "  → Sandbox-сервер не смог скачать образ из ghcr.io."
+          echo "  → Проверь: репо public ИЛИ flowwow-sandbox имеет collaborator-доступ к package."
+          echo ""
+          echo "Если 'failed_start' — контейнер сразу упал."
+          echo "  → Локально: docker run -p 3000:3000 <image>"
+          echo ""
+          echo "Если 'failed_healthcheck_rolled_back' — твой /healthz не отвечает 200 в 60 сек."
+          echo "  → Старая версия продолжает работать. Фикс + git push."
+          echo ""
+          echo "Если 'failed_healthcheck_no_previous' — то же, но это первый деплой."
+          echo "  → Slug сейчас down. Фикс + git push."
+          echo ""
+          echo "Если HTTP 401 от webhook — deploy-токен невалиден."
+          echo "  → Регенерируй через admin и обнови SANDBOX_DEPLOY_TOKEN через sync-secrets.sh."
+          echo ""
+          echo "Если job отменён по лимиту 10 мин, а последний шаг — 'Build and push image':"
+          echo "  → посмотри в его логе, сколько тянулись apt-get/apk."
+          echo "  → тянулись долго — проверь Dockerfile: не подменён ли источник"
+          echo "     пакетов sed'ом на зеркало (mirror.yandex.ru, truenetwork, любое"
+          echo "     другое). Подмена — временная мера: перемерь источники пробником"
+          echo "     из контракта и уйди на быстрый (замер 13.10.2026: Яндекс"
+          echo "     0,3–0,7 МБ/с, дефолтные deb.debian.org / dl-cdn — 18–32 МБ/с)"
+          echo "     (docs/contracts/deploy-contract.md, раздел про пакетные зеркала)"
+          echo ""
+          echo "Если HTTP 5xx или таймаут по другой причине — обращайся к ответственному платформы."
