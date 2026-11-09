@@ -1,0 +1,42 @@
+name: allure-local
+
+services:
+  allure:
+    image: frankescobar/allure-docker-service:2.44.0@sha256:dc171ec796d58e133f0258d4934066747434c99bc2e35ff561269b81b27285b1
+    restart: unless-stopped
+    environment:
+      CHECK_RESULTS_EVERY_SECONDS: NONE
+      KEEP_HISTORY: "1"
+      KEEP_HISTORY_LATEST: "30"
+      TLS: "1"
+    volumes:
+      - projects:/app/projects
+    networks: [backend]
+
+  allure-ui:
+    image: frankescobar/allure-docker-service-ui:7.0.3@sha256:4ebd8b4ef340e74670739c812f5e52ee1ec1baa19b7284639b424494ebe15128
+    restart: unless-stopped
+    environment:
+      ALLURE_DOCKER_PUBLIC_API_URL: ${ALLURE_ORIGIN:?Run python3 app/init_local.py first}
+      ALLURE_DOCKER_PUBLIC_API_URL_PREFIX: ""
+    networks: [backend]
+
+  gateway:
+    image: nginx:1.28.0-alpine@sha256:30f1c0d78e0ad60901648be663a710bdadf19e4c10ac6782c235200619158284
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ALLURE_HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./data/tls:/etc/nginx/tls:ro
+      - ./data/htpasswd:/etc/nginx/htpasswd:ro
+    depends_on: [allure, allure-ui]
+    networks: [frontend, backend]
+
+networks:
+  frontend:
+  backend:
+    internal: true
+
+volumes:
+  projects:

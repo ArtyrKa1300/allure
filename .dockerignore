@@ -30,6 +30,7 @@ runtime-secrets.txt
 **/.cache
 
 # Local databases / state
+**/data
 **/*.sqlite
 **/*.sqlite3
 **/*.db
