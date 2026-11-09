@@ -10,6 +10,7 @@ GitHub Actions и репозиторий автотестов не измене�
 | `docker compose … exec -T gateway nginx -t` | успешно |
 | HTTPS `/allure-docker-service/version` | Allure 2.44.0 |
 | UI HTML и `/allure-docker-service-ui/config` | доступны; HTTPS public API origin |
+| UI JavaScript и CSS | загружаются с того же HTTPS origin; без пароля HTTP 401 |
 | Нет пароля / неверный пароль | HTTP 401 |
 | HTML отчёта и JSON отчёта без авторизации | HTTP 401 |
 | Первый multipart upload с `force_project_creation=true` | проект создан |
@@ -39,3 +40,7 @@ GitHub Actions и репозиторий автотестов не измене�
 история, Console/Network без CORS/mixed content. HTTP-проверки этого не заменяют.
 Проверка реального job container, workflow YAML и серверного HTTPS отложена
 по указанию владельца до следующего этапа.
+
+Независимое ревью нашло один недочёт в инструкции запуска: перед smoke-тестом
+нужно дождаться готовности API/UI. Команды дополнены `--wait --wait-timeout 120`.
+Других блокирующих замечаний не найдено.

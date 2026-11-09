@@ -13,7 +13,7 @@ Allure Docker Service **2.44.0**, UI **7.0.3**, Nginx **1.28.0-alpine**.
 ```bash
 python3 app/init_local.py
 docker compose --env-file .env -f app/compose.yml config --quiet
-docker compose --env-file .env -f app/compose.yml up -d
+docker compose --env-file .env -f app/compose.yml up -d --wait --wait-timeout 120
 docker compose --env-file .env -f app/compose.yml ps
 docker compose --env-file .env -f app/compose.yml exec -T gateway nginx -t
 python3 app/smoke_test.py
@@ -22,7 +22,7 @@ python3 app/smoke_test.py
 Нужны Docker с Compose v2+, Python 3 и OpenSSL 3. Первый шаг создаёт случайный
 пароль, локальный `.env`, хеш пароля и самоподписанный сертификат на 30 дней.
 Повторный запуск инициализации останавливается, не перезаписывая данные.
-Для последующих запусков выполняйте только `up -d`.
+Для последующих запусков выполняйте только `up -d --wait --wait-timeout 120`.
 
 Откройте **https://localhost:8443/allure-docker-service-ui/**.
 Браузер предупредит о самоподписанном сертификате: разрешите исключение **только
@@ -79,7 +79,7 @@ CHECK_RESULTS_EVERY_SECONDS=NONE
 ```bash
 docker compose --env-file .env -f app/compose.yml down
 # Volume сохраняется. Не добавляйте --volumes / -v.
-docker compose --env-file .env -f app/compose.yml up -d
+docker compose --env-file .env -f app/compose.yml up -d --wait --wait-timeout 120
 ```
 
 Для обновления сначала сделайте резервную копию. Замените тег **и digest** выбранного
@@ -87,7 +87,7 @@ docker compose --env-file .env -f app/compose.yml up -d
 
 ```bash
 docker compose --env-file .env -f app/compose.yml pull
-docker compose --env-file .env -f app/compose.yml up -d
+docker compose --env-file .env -f app/compose.yml up -d --wait --wait-timeout 120
 python3 app/smoke_test.py
 ```
 
