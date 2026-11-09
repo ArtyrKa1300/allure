@@ -1,0 +1,62 @@
+pid /tmp/allure-sandbox/nginx.pid;
+error_log /dev/stderr warn;
+worker_processes 1;
+events { worker_connections 1024; }
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+    access_log /dev/stdout;
+    client_body_temp_path /data/nginx.tmp;
+    proxy_temp_path /data/nginx.tmp;
+    fastcgi_temp_path /data/nginx.tmp;
+    uwsgi_temp_path /data/nginx.tmp;
+    scgi_temp_path /data/nginx.tmp;
+    map $uri $allure_cache_control {
+        default "no-store";
+        ~^/allure-docker-service/projects/ "private, no-cache";
+        ~^/allure-docker-service-ui/ "private, no-cache";
+    }
+    server {
+        listen @PORT@;
+        server_name _;
+        root /opt;
+        auth_basic "Allure reports";
+        auth_basic_user_file /tmp/allure-sandbox/htpasswd;
+        client_max_body_size 256m;
+        client_body_timeout 300s;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+        proxy_request_buffering off;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Authorization "";
+        proxy_hide_header Cache-Control;
+        add_header Cache-Control $allure_cache_control always;
+
+        location = /healthz {
+            auth_basic off;
+            access_log off;
+            proxy_pass http://127.0.0.1:5050/version;
+        }
+        location /allure-docker-service/ {
+            proxy_pass http://127.0.0.1:5050;
+        }
+        location = /allure-docker-service-ui/env-config.js {
+            alias /tmp/allure-sandbox/env-config.js;
+            default_type application/javascript;
+            add_header Cache-Control no-store;
+        }
+        location = /allure-docker-service-ui/config {
+            alias /tmp/allure-sandbox/ui-config.json;
+            default_type application/json;
+            add_header Cache-Control no-store;
+        }
+        location /allure-docker-service-ui/ {
+            try_files $uri $uri/ /allure-docker-service-ui/index.html;
+        }
+        location / {
+            rewrite ^ /allure-docker-service-ui/ last;
+        }
+    }
+}

@@ -4,6 +4,13 @@
 
 ## Что это за проект
 
+Allure Docker Service (Allure 2) и UI для команды QA: локальный Compose и серверная версия в одном контейнере.
+Запуск и ограничения: [app/README.md](app/README.md).
+Серверная конфигурация: [app/SANDBOX.md](app/SANDBOX.md).
+План проверки: [docs/superpowers/plans/2026-11-09-allure-local.md](docs/superpowers/plans/2026-11-09-allure-local.md).
+План серверного деплоя: [docs/superpowers/plans/2026-11-09-allure-sandbox.md](docs/superpowers/plans/2026-11-09-allure-sandbox.md).
+Адрес серверной версии: `https://allure.flowwow.co` (корпоративная сеть/VPN).
+
 Прототип в продуктовой песочнице. Деплоится по адресу `https://<slug>.flowwow.co`.
 Оунер — сотрудник организации, ты — его агент.
 Когда формализуется назначение прототипа – добавь его краткое описание в эту секцию, а также обнови адрес на актуальный.
