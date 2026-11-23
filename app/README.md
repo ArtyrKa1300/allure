@@ -62,7 +62,7 @@ Volume `allure-local_projects` смонтирован в `/app/projects`: рез
 
 ```text
 KEEP_HISTORY=1
-KEEP_HISTORY_LATEST=30
+KEEP_HISTORY_LATEST=15
 CHECK_RESULTS_EVERY_SECONDS=NONE
 ```
 
