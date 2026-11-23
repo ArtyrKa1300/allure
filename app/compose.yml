@@ -7,7 +7,7 @@ services:
     environment:
       CHECK_RESULTS_EVERY_SECONDS: NONE
       KEEP_HISTORY: "1"
-      KEEP_HISTORY_LATEST: "30"
+      KEEP_HISTORY_LATEST: "15"
       TLS: "1"
     volumes:
       - projects:/app/projects

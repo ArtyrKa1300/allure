@@ -18,7 +18,7 @@ ENV HOME=/tmp \
     PYTHONDONTWRITEBYTECODE=1 \
     CHECK_RESULTS_EVERY_SECONDS=NONE \
     KEEP_HISTORY=1 \
-    KEEP_HISTORY_LATEST=30 \
+    KEEP_HISTORY_LATEST=15 \
     JAVA_OPTS="-Xms32m -Xmx256m -XX:ActiveProcessorCount=2 -Djava.io.tmpdir=/data/java.tmp"
 USER 1500:1500
 WORKDIR /app
